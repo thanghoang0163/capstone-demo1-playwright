@@ -19,6 +19,10 @@ jobs:
     name: Run Playwright tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      report_url: ${{ steps.upload_report.outputs.artifact-url }}
+      results_url: ${{ steps.upload_results.outputs.artifact-url }}
+      allure_url: ${{ steps.upload_allure.outputs.artifact-url }}
 
     steps:
       - name: Checkout
@@ -42,6 +46,7 @@ jobs:
           CI: true
 
       - name: Upload Playwright HTML report
+        id: upload_report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
@@ -51,6 +56,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload test results (screenshots, videos, traces)
+        id: upload_results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
@@ -60,6 +66,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload Allure results
+        id: upload_allure
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
@@ -67,3 +74,27 @@ jobs:
           path: allure-results/
           retention-days: 14
           if-no-files-found: ignore
+
+  notify:
+    name: Notify Slack
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send result to Slack
+        uses: slackapi/slack-github-action@v2.0.0
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            text: "Playwright CI: ${{ needs.test.result }} - ${{ github.repository }}"
+            blocks:
+              - type: "section"
+                text:
+                  type: "mrkdwn"
+                  text: "*Kết quả CI/CD: ${{ needs.test.result }}*\n*Repo:* ${{ github.repository }}\n*Branch:* ${{ github.ref_name }}\n*Commit:* `${{ github.sha }}`\n*Người chạy:* ${{ github.actor }}\n*Sự kiện:* ${{ github.event_name }}"
+              - type: "section"
+                text:
+                  type: "mrkdwn"
+                  text: "<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|Xem chi tiết pipeline>\n<${{ needs.test.outputs.report_url }}|Tải playwright-report (HTML)>\n<${{ needs.test.outputs.results_url }}|Tải test-results (screenshot, video, trace)>\n<${{ needs.test.outputs.allure_url }}|Tải allure-results>"
